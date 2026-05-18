@@ -1,0 +1,103 @@
+// SQLite for local dev. For production: change provider to "postgresql"
+// and point DATABASE_URL at Postgres (run `npm run db:migrate`).
+// NOTE: SQLite has no native enums, so role/status/type are validated
+// in the application layer (see src/lib/enums.ts + zod schemas).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Shared core (used by every module) ----------
+
+model User {
+  id           String          @id @default(cuid())
+  email        String          @unique
+  name         String
+  passwordHash String
+  role         String          @default("VIEWER") // ADMIN | DISPATCHER | REQUESTER | VIEWER
+  active       Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  orders       ConcreteOrder[] @relation("OrderCreatedBy")
+}
+
+model Project {
+  id        String          @id @default(cuid())
+  code      String          @unique
+  name      String
+  client    String?
+  site      String?
+  status    String          @default("ACTIVE") // ACTIVE | ON_HOLD | CLOSED
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  orders    ConcreteOrder[]
+}
+
+// ---------- Logistics module ----------
+
+model ConcreteMix {
+  id            String          @id @default(cuid())
+  code          String          @unique
+  name          String
+  strengthClass String // e.g. "C25/30"
+  slump         String? // e.g. "S3"
+  notes         String?
+  active        Boolean         @default(true)
+  orders        ConcreteOrder[]
+}
+
+model Truck {
+  id          String           @id @default(cuid())
+  code        String           @unique // plate / fleet identifier
+  name        String?
+  capacityM3  Float
+  type        String           @default("MIXER") // MIXER | PUMP | TIPPER
+  active      Boolean          @default(true)
+  assignments TruckAssignment[]
+}
+
+model ConcreteOrder {
+  id           String           @id @default(cuid())
+  code         String           @unique
+  project      Project          @relation(fields: [projectId], references: [id])
+  projectId    String
+  mix          ConcreteMix      @relation(fields: [mixId], references: [id])
+  mixId        String
+  quantityM3   Float
+  pourDate     DateTime
+  windowStart  DateTime
+  windowEnd    DateTime
+  deliverySite String
+  pumpRequired Boolean          @default(false)
+  status       String           @default("REQUESTED") // DRAFT | REQUESTED | CONFIRMED | IN_PROGRESS | DELIVERED | CANCELLED
+  notes        String?
+  createdBy    User             @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  createdById  String
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  assignments  TruckAssignment[]
+
+  @@index([pourDate])
+  @@index([projectId])
+}
+
+model TruckAssignment {
+  id        String        @id @default(cuid())
+  order     ConcreteOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId   String
+  truck     Truck         @relation(fields: [truckId], references: [id])
+  truckId   String
+  start     DateTime
+  end       DateTime
+  loadM3    Float
+  sequence  Int           @default(1)
+  createdAt DateTime      @default(now())
+
+  @@index([truckId, start, end])
+  @@index([orderId])
+}
